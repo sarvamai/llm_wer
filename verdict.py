@@ -10,6 +10,7 @@ from typing import Any
 
 
 def verdict_is_equivalent(response: dict[str, Any]) -> bool:
+    # Cached JSON bypasses the response model; truthy strings are not verdicts.
     if "equivalent" in response:
-        return bool(response["equivalent"])
-    return bool(response.get("equivalence", False))
+        return response["equivalent"] is True
+    return response.get("equivalence", False) is True
