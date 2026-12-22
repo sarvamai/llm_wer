@@ -203,8 +203,10 @@ def reconstruct_and_score(df: pd.DataFrame, row_segment_map: dict, equivalent_fl
                 reconstructed_pred_parts.append(segment["prediction"])
                 reconstructed_ref_parts.append(segment["reference"])
                 
-        corrected_predictions.append(" ".join(reconstructed_pred_parts))
-        corrected_references.append(" ".join(reconstructed_ref_parts))
+        # Insertions and deletions leave an empty span on one side. Joining
+        # that gap as a word adds a space that changes the character error rate.
+        corrected_predictions.append(" ".join(filter(None, reconstructed_pred_parts)))
+        corrected_references.append(" ".join(filter(None, reconstructed_ref_parts)))
 
     df["corrected_prediction"] = corrected_predictions
     df["corrected_reference"] = corrected_references
