@@ -62,9 +62,10 @@ def load_and_validate_dataset(
         raise FileNotFoundError(f"{dataset_path} does not exist")
 
     if path_obj.suffix.lower() == ".csv":
-        df = pd.read_csv(path_obj)
+        # Transcripts can contain digit strings, literal NA tokens and silence.
+        df = pd.read_csv(path_obj, dtype={col: str for col in required_cols}, keep_default_na=False)
     elif path_obj.suffix.lower() in {".jsonl", ".json"}:
-        df = pd.read_json(path_obj, lines=True)
+        df = pd.read_json(path_obj, lines=True, dtype={col: object for col in required_cols})
     else:
         raise ValueError("Unsupported dataset format. Only CSV or JSONL accepted.")
 
