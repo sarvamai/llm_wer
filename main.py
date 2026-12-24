@@ -122,6 +122,8 @@ def query_llm_for_equivalence(
             for line in f:
                 try:
                     cached_item = json.loads(line)
+                    if cached_item.get("status") in ("api_error", "parse_error"):
+                        continue
                     key = cached_item.get("key")
                     if key and "reference" in key and "prediction" in key:
                         cached_responses_map[(key["reference"], key["prediction"])] = cached_item
