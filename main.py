@@ -103,6 +103,19 @@ def extract_unique_segments(df: pd.DataFrame) -> Tuple[Dict[int, List[Dict]], Di
     return row_segment_map, unique_segments_to_process
 
 
+# Only a real judgment is reusable. A cached `api_error` (or `parse_error`) row
+# carries no verdict, so treating it as a cache hit silently reuses a failure and
+# never retries the pair — see #27.
+_USABLE_CACHE_STATUSES = {"success", "success_no_schema"}
+
+
+def _is_usable_cache_row(item: dict) -> bool:
+    status = item.get("status")
+    if status is not None and status not in _USABLE_CACHE_STATUSES:
+        return False
+    return bool(item.get("response"))
+
+
 def query_llm_for_equivalence(
     unique_segments: Dict[Tuple[str, str], List[Dict]],
     dataset_name: str,
@@ -123,8 +136,13 @@ def query_llm_for_equivalence(
                 try:
                     cached_item = json.loads(line)
                     key = cached_item.get("key")
-                    if key and "reference" in key and "prediction" in key:
-                        cached_responses_map[(key["reference"], key["prediction"])] = cached_item
+                    if not (key and "reference" in key and "prediction" in key):
+                        continue
+                    if not _is_usable_cache_row(cached_item):
+                        # A failed row is not a verdict: leave the pair out of the map
+                        # so it is queried again on this run.
+                        continue
+                    cached_responses_map[(key["reference"], key["prediction"])] = cached_item
                 except (json.JSONDecodeError, KeyError) as e:
                     logger.warning(f"Skipping malformed cache line in {cache_file}: '{line.strip()}'. Error: {e}")
 
