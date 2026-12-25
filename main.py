@@ -61,10 +61,14 @@ def load_and_validate_dataset(
     if not path_obj.exists():
         raise FileNotFoundError(f"{dataset_path} does not exist")
 
+    # Read every column as text, and keep "NA"/empty cells as text too: with inferred
+    # dtypes a numeric-looking transcript loses its leading zeros ("007" -> 7), and
+    # pandas would turn a literal "NA" or an empty prediction into NaN. Either way a
+    # real difference disappears before normalization ever sees the row.
     if path_obj.suffix.lower() == ".csv":
-        df = pd.read_csv(path_obj)
+        df = pd.read_csv(path_obj, dtype=str, keep_default_na=False)
     elif path_obj.suffix.lower() in {".jsonl", ".json"}:
-        df = pd.read_json(path_obj, lines=True)
+        df = pd.read_json(path_obj, lines=True, dtype=str)
     else:
         raise ValueError("Unsupported dataset format. Only CSV or JSONL accepted.")
 
