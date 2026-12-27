@@ -4,6 +4,7 @@ from difflib import SequenceMatcher
 import logging
 from pathlib import Path
 import json
+import hashlib
 from typing import List, Dict, Any, Tuple
 import pandas as pd
 from utilities import wer, cer, IndicNormalizer, push_to_sheet
@@ -103,6 +104,25 @@ def extract_unique_segments(df: pd.DataFrame) -> Tuple[Dict[int, List[Dict]], Di
     return row_segment_map, unique_segments_to_process
 
 
+def _cache_config_fingerprint(api: ChatCompletionsAPI) -> str:
+    """Fingerprint the evaluator configuration that determines a judgment.
+
+    Legacy cache rows predate this fingerprint; their configuration is unknown,
+    so they are intentionally treated as misses and recomputed once.
+    """
+    config = {
+        "prompt_template": PROMPT_TEMPLATE,
+        "model_name": api.model_name,
+        "base_url": api.base_url,
+        "endpoint": str(api.client.base_url),
+        "temperature": api.temperature,
+        "system_prompt": api.system_prompt,
+        "max_tokens": api.max_tokens,
+    }
+    serialized = json.dumps(config, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+
 def query_llm_for_equivalence(
     unique_segments: Dict[Tuple[str, str], List[Dict]],
     dataset_name: str,
@@ -116,6 +136,7 @@ def query_llm_for_equivalence(
     if ignore_cache and cache_file.exists():
         cache_file.unlink()
 
+    config_fingerprint = _cache_config_fingerprint(api)
     cached_responses_map = {}
     if cache_file.exists():
         with cache_file.open("r", encoding="utf-8") as f:
@@ -123,7 +144,14 @@ def query_llm_for_equivalence(
                 try:
                     cached_item = json.loads(line)
                     key = cached_item.get("key")
-                    if key and "reference" in key and "prediction" in key:
+                    # Rows without a matching fingerprint (including legacy rows
+                    # written before this field existed) are recomputed once.
+                    if (
+                        key
+                        and "reference" in key
+                        and "prediction" in key
+                        and key.get("config_fingerprint") == config_fingerprint
+                    ):
                         cached_responses_map[(key["reference"], key["prediction"])] = cached_item
                 except (json.JSONDecodeError, KeyError) as e:
                     logger.warning(f"Skipping malformed cache line in {cache_file}: '{line.strip()}'. Error: {e}")
@@ -145,7 +173,11 @@ def query_llm_for_equivalence(
     if segments_to_query:
         print(f"Found {len(successful_from_cache)} cached responses. Querying LLM for {len(segments_to_query)} new unique segments.")
         for ref, pred in segments_to_query.keys():
-            segment_key = {"reference": ref, "prediction": pred}
+            segment_key = {
+                "reference": ref,
+                "prediction": pred,
+                "config_fingerprint": config_fingerprint,
+            }
             prompt = build_prompt(segment_key)
             api.append_to_request_queue(prompt=prompt, key=segment_key, schema=LLMResponse)
         
