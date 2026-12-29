@@ -203,8 +203,10 @@ def reconstruct_and_score(df: pd.DataFrame, row_segment_map: dict, equivalent_fl
                 reconstructed_pred_parts.append(segment["prediction"])
                 reconstructed_ref_parts.append(segment["reference"])
                 
-        corrected_predictions.append(" ".join(reconstructed_pred_parts))
-        corrected_references.append(" ".join(reconstructed_ref_parts))
+        # An insert or delete has an empty span on one side; joining it adds a second
+        # space and changes CER even when no equivalence decision was made.
+        corrected_predictions.append(" ".join(part for part in reconstructed_pred_parts if part))
+        corrected_references.append(" ".join(part for part in reconstructed_ref_parts if part))
 
     df["corrected_prediction"] = corrected_predictions
     df["corrected_reference"] = corrected_references
